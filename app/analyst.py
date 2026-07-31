@@ -113,7 +113,7 @@ def run_task(task: str) -> dict:
     solved = result.stop_reason == "end_turn"
     answer = str(result).strip() if solved else f"Stopped early ({result.stop_reason})."
 
-    strategy = answer if solved else "Run failed."
+    strategy = strategy_from(tool_calls) if solved else "Run failed."
     if config.ENABLE_REFLECTION and solved:
         strategy = reflect(task, tool_calls, answer)
     memory.remember(task, vector, strategy,
@@ -129,6 +129,18 @@ def run_task(task: str) -> dict:
         "timings": {"recall_ms": recall_ms,
                     "total_ms": round((time.perf_counter() - started) * 1000, 1)},
     }
+
+
+def strategy_from(tool_calls: list[dict]) -> str:
+    """The reusable half of a run: the SQL that worked, not the numbers it
+    returned. Storing the answer instead would teach the next agent to repeat
+    last quarter's figures for this quarter's question.
+    """
+    sql = [c["input"]["query"] for c in tool_calls
+           if c["tool"] == "run_sql" and "query" in c["input"]]
+    if not sql:
+        return "Answered from recalled experience; no new SQL was needed."
+    return "This SQL worked:\n" + "\n".join(sql)
 
 
 def reflect(task: str, tool_calls: list[dict], answer: str) -> str:

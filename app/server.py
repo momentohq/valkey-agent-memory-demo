@@ -3,6 +3,7 @@
 Run:  docker compose up -d   then open http://localhost:8000
 """
 
+import contextlib
 import pathlib
 
 from fastapi import FastAPI
@@ -12,15 +13,17 @@ from pydantic import BaseModel
 from . import config, memory
 from .analyst import run_task
 
-app = FastAPI(title="The Analyst That Remembers")
 
-
-@app.on_event("startup")
-def startup() -> None:
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
     memory.create_index()
     if not config.DB_PATH.exists():
         from . import seed_data
         seed_data.build()
+    yield
+
+
+app = FastAPI(title="The Analyst That Remembers", lifespan=lifespan)
 
 
 class TaskRequest(BaseModel):

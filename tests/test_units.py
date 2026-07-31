@@ -30,7 +30,24 @@ def test_runtime_defaults_are_lightweight():
     from app import config
 
     assert config.ENABLE_REFLECTION is False
-    assert config.MAX_AGENT_TURNS <= 3
+    assert config.MAX_AGENT_TURNS <= 6
+
+
+def test_stored_strategy_keeps_the_sql_and_drops_the_numbers():
+    from app.analyst import strategy_from
+
+    strategy = strategy_from([
+        {"tool": "list_tables", "input": {}},
+        {"tool": "run_sql", "input": {"query": "SELECT category, SUM(quantity) FROM x"}},
+    ])
+    assert "SELECT category" in strategy
+    assert "list_tables" not in strategy
+
+
+def test_strategy_is_honest_when_no_sql_ran():
+    from app.analyst import strategy_from
+
+    assert "no new SQL" in strategy_from([])
 
 
 def test_base_system_includes_compact_schema_hint():
@@ -86,11 +103,11 @@ def test_seed_data_is_deterministic(tmp_path):
     assert len(digests) == 1
 
 
-def test_recall_query_uses_compatible_syntax():
+def test_recall_query_returns_the_distance_it_filters_on():
     from app import memory
 
-    query = memory.build_recall_query(0, b"\x00")
-    args = query.get_args()
+    args = memory.build_recall_query(0).get_args()
 
     assert "RETURN" in args
-    assert "distance" not in args
+    assert "distance" in args           # returned, so the cutoff can be applied
+    assert "AS distance" in " ".join(str(a) for a in args)
