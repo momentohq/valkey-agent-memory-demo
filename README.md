@@ -17,14 +17,14 @@ Run the same type of task twice and watch the difference:
 
 ```mermaid
 flowchart TD
-    A["Task: 'Top categories by revenue in Q4?'"] --> B[Embed task\nwith mxbai-embed-large on Ollama]
-    B --> C[Hybrid recall in Valkey\nFT.SEARCH idx:memory]
-    C --> D[Strands agent loop\non Ollama]
-    D --> E[Reflect and remember\nwhat worked in Valkey]
+    A["Task: 'Top categories by revenue in Q4?'"] --> B["Embed task<br/>with mxbai-embed-large on Ollama"]
+    B --> C["Hybrid recall in Valkey<br/>one FT.SEARCH on idx:memory"]
+    C --> D["Strands agent loop<br/>on Ollama"]
+    D --> E["Remember the SQL<br/>that worked in Valkey"]
 
-    C -. vector KNN .-> C
-    C -. tag filter @outcome:{success} .-> C
-    C -. numeric range @created_at:[<30d ago> +inf] .-> C
+    P1["vector KNN<br/>seen a task like this?"] -.-> C
+    P2["tag filter @outcome:{success}<br/>one I actually solved?"] -.-> C
+    P3["numeric range @created_at<br/>recent enough to trust?"] -.-> C
 ```
 
 ## This is a big deal for inference
@@ -52,9 +52,9 @@ A fourth short-lived container, `ollama-pull`, downloads the two models on first
 
 - Docker with Compose v2 (`docker compose version` should print 2.x)
 - About 8 GB of free disk for the images and the two Ollama models
-- 16 GB of RAM is comfortable for `qwen3:8b`. Set `RESPONSE_MODEL_ID` to a smaller tool-capable tag such as `qwen2.5:3b` or `qwen3:4b` on a lighter machine.
+- 8 GB of RAM is enough for the default `qwen2.5:3b`. With 16 GB, set `RESPONSE_MODEL_ID` to a larger tool-capable tag such as `qwen3:8b` for a sharper contrast between the two runs.
 
-Python 3.10+ is needed only for the terminal client, the smoke test, and the unit tests. The demo itself needs Docker alone.
+The demo itself needs Docker alone. The smoke test and the unit tests run on the host, so those want Python 3.10+ and `pip install -r requirements.txt`.
 
 ## Quick start
 
@@ -66,17 +66,32 @@ That builds the app image, starts Valkey and Ollama, pulls the configured respon
 
 Watch it come up with `docker compose logs -f app`, and shut it down with `docker compose down`. Add `-v` to that to drop the model volume too.
 
-### ⚠️ Faster performance with more Docker resources
-
-Because the local Ollama models run inside Docker on CPU, giving Docker more RAM and CPU cores can noticeably improve responsiveness. In Docker Desktop, open Settings or Preferences, then increase Resources (for example, 8+ GB of RAM and 2+ CPUs if your machine allows it). After changing those settings, apply the changes and restart Docker. This is especially helpful on the first run, when the models are still warming up.
-
-The default local runtime is intentionally lightweight: the app uses `qwen2.5:3b` and a short agent loop so the demo stays responsive without sacrificing the Valkey recall story.
-
 To run the demo from a terminal instead of the browser:
 
 ```bash
 docker compose exec app python -m app.cli
 ```
+
+## How to use the demo
+
+1. Ask: *"What were our top 5 product categories by revenue in Q4 2025?"*
+   The agent has no prior experience, so it inspects the schema, writes SQL, and answers.
+2. Ask: *"Show me the best selling categories by revenue during Q1 2026"*
+   Different words, different quarter, same shape of task. The memory panel lights up with the recalled strategy (including the exact SQL that worked), and the run finishes in fewer steps and fewer tokens.
+3. Click *"forget everything"* and re-run step 2. Exploration is back. That difference is Valkey's role in this workflow.
+
+The dataset is deterministic (seeded RNG), so answers are stable across machines. It is created automatically on first start; to rebuild it, run
+`docker compose exec app python -m app.seed_data`.
+
+Any tool-capable Ollama model works as the agent; set `RESPONSE_MODEL_ID` to swap. Smaller models are faster and often better for this demo, while larger models can provide a sharper contrast between the first run and the recalled second run. Tool call count is the clearest signal to watch, since token accounting depends on what the model backend reports.
+
+## Making it faster
+
+### ⚠️ More Docker resources
+
+Because the local Ollama models run inside Docker on CPU, giving Docker more RAM and CPU cores can noticeably improve responsiveness. In Docker Desktop, open Settings or Preferences, then increase Resources (for example, 8+ GB of RAM and 2+ CPUs if your machine allows it). After changing those settings, apply the changes and restart Docker. This is especially helpful on the first run, when the models are still warming up.
+
+The default local runtime is intentionally lightweight: the app uses `qwen2.5:3b` and a short agent loop so the demo stays responsive without sacrificing the Valkey recall story.
 
 ### Faster models on macOS
 
@@ -87,25 +102,13 @@ ollama pull qwen3:8b
 ollama pull mxbai-embed-large
 
 echo 'OLLAMA_HOST=http://host.docker.internal:11434' >> .env
+echo 'RESPONSE_MODEL_ID=qwen3:8b' >> .env
 docker compose up -d --no-deps valkey app
 ```
 
 `--no-deps` is what keeps the containerized Ollama out of it.
 
-### How to use the demo
-
-1. Ask: *"What were our top 5 product categories by revenue in Q4 2025?"*
-   The agent has no prior experience, so it inspects the schema, writes SQL, and answers.
-2. Ask: *"Show me the best selling categories by revenue during Q1 2026"*
-   Different words, different quarter, same shape of task. The memory panel lights up with the recalled strategy (including the exact SQL that    worked), and the run finishes in fewer steps and fewer tokens.
-3. Click *"forget everything"* and re-run step 2. Exploration is back. That difference is Valkey's role in this workflow.
-
-The dataset is deterministic (seeded RNG), so answers are stable across machines. It is created automatically on first start; to rebuild it, run
-`docker compose exec app python -m app.seed_data`.
-
-Any tool-capable Ollama model works as the agent; set `RESPONSE_MODEL_ID` to swap. Smaller models are faster and often better for this demo, while larger models can provide a sharper contrast between the first run and the recalled second run. Tool call count is the clearest signal to watch, since token accounting depends on what the model backend reports.
-
-### HTTP API (headless use)
+## HTTP API (headless use)
 
 The web UI is a thin client over three endpoints, so everything works from curl or a script:
 
@@ -124,7 +127,7 @@ curl -s localhost:8000/api/stats
 curl -s -X POST localhost:8000/api/forget
 ```
 
-### Pointing at a managed Valkey
+## Pointing at a managed Valkey
 
 `VALKEY_HOST` and `VALKEY_PORT` are the only things that tie the app to the container. ElastiCache for Valkey 9.0 carries the search module, so
 `FT.CREATE` and the hybrid `FT.SEARCH` behave there exactly as they do here. Set the two variables in `.env` and start the demo the usual way. The app
@@ -137,6 +140,7 @@ talks to the managed endpoint with no code change.
 | `RECALL_MAX_DISTANCE` | `0.5` | Max cosine distance for a memory to count as similar. Lower is stricter. |
 | `RECALL_MAX_AGE_DAYS` | `30` | The numeric leg of the hybrid query; older experience is ignored. |
 | `RESPONSE_MODEL_ID` | `qwen2.5:3b` | Any tool-capable Ollama tag. |
+| `EMBEDDING_MODEL_ID` | `mxbai-embed-large` | Any Ollama embedding model. Change `EMBEDDING_DIM` in `app/config.py` to match if it isn't 1024. |
 | `OLLAMA_HOST` | `http://ollama:11434` | Point at `http://host.docker.internal:11434` to use an Ollama on the host. |
 | `VALKEY_HOST` | `valkey` | Point at a managed endpoint to run against ElastiCache. |
 

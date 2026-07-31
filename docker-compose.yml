@@ -44,7 +44,7 @@ services:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - ollama pull ${RESPONSE_MODEL_ID:-qwen2.5:3b} && ollama pull mxbai-embed-large && ollama list
+      - ollama pull ${RESPONSE_MODEL_ID:-qwen2.5:3b} && ollama pull ${EMBEDDING_MODEL_ID:-mxbai-embed-large} && ollama list
     restart: "no"
 
   app:
@@ -57,9 +57,13 @@ services:
       ollama-pull:
         condition: service_completed_successfully
     environment:
-      VALKEY_HOST: valkey
+      VALKEY_HOST: ${VALKEY_HOST:-valkey}
+      VALKEY_PORT: ${VALKEY_PORT:-6379}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
       RESPONSE_MODEL_ID: ${RESPONSE_MODEL_ID:-qwen2.5:3b}
+      EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-mxbai-embed-large}
+      RECALL_MAX_DISTANCE: ${RECALL_MAX_DISTANCE:-0.5}
+      RECALL_MAX_AGE_DAYS: ${RECALL_MAX_AGE_DAYS:-30}
     # Lets you point OLLAMA_HOST at http://host.docker.internal:11434 to use an
     # Ollama running on the host, which is much faster on macOS.
     extra_hosts:
