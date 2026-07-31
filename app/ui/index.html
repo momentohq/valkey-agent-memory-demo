@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Analyst That Remembers</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #1a2130; --panel-2: #232c3f;
+    --text: #e8ecf4; --muted: #93a0b4; --accent: #6c8cff;
+    --good: #2fbf71; --warn: #e8b04b; --border: #2c3650;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; height: 100vh;
+  }
+  header {
+    padding: 14px 22px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: baseline; gap: 12px;
+  }
+  header h1 { font-size: 17px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  #stats { margin-left: auto; color: var(--muted); font-size: 13px; }
+  #forget {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    border-radius: 8px; padding: 3px 10px; font-size: 12.5px; cursor: pointer;
+  }
+  main { flex: 1; display: flex; min-height: 0; }
+  #left { flex: 1.5; display: flex; flex-direction: column; min-width: 0; }
+  #runs { flex: 1; overflow-y: auto; padding: 20px; }
+  #memory {
+    flex: 1; border-left: 1px solid var(--border); overflow-y: auto;
+    padding: 20px; max-width: 460px;
+  }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+       color: var(--muted); margin: 0 0 12px; }
+  .run { margin-bottom: 20px; }
+  .task { color: var(--accent); font-weight: 600; margin-bottom: 6px; }
+  .answer {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 13px 15px; white-space: pre-wrap;
+  }
+  .steps { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+  .steps code { background: var(--panel-2); border-radius: 5px; padding: 1px 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12.5px; }
+  .chip { background: var(--panel-2); color: var(--muted); border-radius: 20px; padding: 2px 10px; }
+  .chip b { color: var(--text); }
+  .chip.recall { border: 1px solid var(--good); color: var(--good); background: rgba(47,191,113,.12); font-weight: 600; }
+  .chip.fresh  { border: 1px solid var(--warn); color: var(--warn); background: rgba(232,176,75,.10); font-weight: 600; }
+  .mem-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; font-size: 13.5px;
+  }
+  .mem-card .t { font-weight: 600; margin-bottom: 4px; }
+  .mem-card .s { color: var(--muted); white-space: pre-wrap; }
+  .mem-card .d { color: var(--good); font-size: 12px; margin-top: 6px; }
+  #suggest { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 22px 10px; }
+  #suggest button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    border-radius: 20px; padding: 4px 12px; font-size: 12.5px; cursor: pointer;
+  }
+  #suggest button:hover { color: var(--text); border-color: var(--accent); }
+  form {
+    display: flex; gap: 10px; padding: 8px 22px 18px;
+  }
+  input {
+    flex: 1; background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font: inherit;
+  }
+  input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  #go {
+    background: var(--accent); color: #0b1020; font-weight: 700; border: 0;
+    border-radius: 10px; padding: 0 22px; font: inherit; cursor: pointer;
+  }
+  #go:disabled { opacity: .5; cursor: wait; }
+  .hint { color: var(--muted); text-align: center; margin-top: 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Analyst That Remembers</h1>
+  <span class="sub">agent experience memory on Valkey hybrid search</span>
+  <span id="stats"></span>
+  <button id="forget" title="Wipe the agent's memory">forget everything</button>
+</header>
+
+<main>
+  <div id="left">
+    <div id="runs">
+      <div class="hint">
+        Give the agent an analytical task. Then give it a <em>similar</em> one.
+        It will recall what worked and skip the exploration.
+      </div>
+    </div>
+    <div id="suggest">
+      <button>What were our top 5 product categories by revenue in Q4 2025?</button>
+      <button>Show me the best selling categories by revenue during Q1 2026</button>
+      <button>Which customers placed the most orders overall?</button>
+      <button>Who are our top repeat buyers by number of purchases?</button>
+      <button>What is the average order value by month for 2025?</button>
+    </div>
+    <form id="form">
+      <input id="input" placeholder="Ask an analytical question about the store data…" autocomplete="off" autofocus>
+      <button id="go">Run</button>
+    </form>
+  </div>
+  <div id="memory">
+    <h2>Recalled experience <span id="recallNote"></span></h2>
+    <div id="memList"><div class="hint">Nothing recalled yet.</div></div>
+  </div>
+</main>
+
+<script>
+const runs = document.getElementById('runs');
+const memList = document.getElementById('memList');
+const recallNote = document.getElementById('recallNote');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const go = document.getElementById('go');
+
+async function refreshStats() {
+  try {
+    const s = await (await fetch('/api/stats')).json();
+    document.getElementById('stats').textContent =
+      `${s.experiences} experience${s.experiences === 1 ? '' : 's'} in memory`;
+  } catch {}
+}
+refreshStats();
+
+document.getElementById('forget').addEventListener('click', async () => {
+  await fetch('/api/forget', {method: 'POST'});
+  memList.innerHTML = '<div class="hint">Memory wiped.</div>';
+  recallNote.textContent = '';
+  refreshStats();
+});
+
+document.querySelectorAll('#suggest button').forEach(b =>
+  b.addEventListener('click', () => { input.value = b.textContent; input.focus(); }));
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const task = input.value.trim();
+  if (!task) return;
+  input.value = '';
+  go.disabled = true;
+
+  const el = document.createElement('div');
+  el.className = 'run';
+  el.innerHTML = `<div class="task"></div><div class="answer">Working. Watch the memory panel…</div>
+                  <div class="steps"></div><div class="chips"></div>`;
+  el.querySelector('.task').textContent = task;
+  document.querySelector('#runs .hint')?.remove();
+  runs.appendChild(el);
+  runs.scrollTop = runs.scrollHeight;
+
+  try {
+    const r = await fetch('/api/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({task})
+    });
+    const d = await r.json();
+    el.querySelector('.answer').textContent = d.answer;
+
+    el.querySelector('.steps').innerHTML = d.events.map(ev =>
+      `<code>${ev.tool}</code>`).join(' → ') || 'no tool calls';
+
+    const t = d.timings, s = d.stats;
+    const chips = [];
+    if (d.recalled.length) {
+      chips.push(`<span class="chip recall">RECALLED ${d.recalled.length} EXPERIENCE${d.recalled.length>1?'S':''}</span>`);
+    } else {
+      chips.push(`<span class="chip fresh">NO PRIOR EXPERIENCE</span>`);
+    }
+    chips.push(`<span class="chip"><b>${s.steps}</b> tool calls</span>`);
+    chips.push(`<span class="chip"><b>${s.tokens_total.toLocaleString()}</b> tokens</span>`);
+    chips.push(`<span class="chip"><b>${(t.total_ms/1000).toFixed(1)} s</b> total</span>`);
+    chips.push(`<span class="chip">recall <b>${t.recall_ms ?? 0} ms</b></span>`);
+    el.querySelector('.chips').innerHTML = chips.join(' ');
+
+    if (d.recalled.length) {
+      recallNote.textContent = `for “${task.slice(0, 40)}…”`;
+      memList.innerHTML = d.recalled.map(m => `
+        <div class="mem-card">
+          <div class="t">${esc(m.task)}</div>
+          <div class="s">${esc(m.strategy)}</div>
+          <div class="d">similarity ${(1 - m.distance).toFixed(2)} · solved in ${m.steps} steps</div>
+        </div>`).join('');
+    } else {
+      recallNote.textContent = '';
+      memList.innerHTML = '<div class="hint">Nothing relevant in memory. This run becomes experience for next time.</div>';
+    }
+  } catch (err) {
+    el.querySelector('.answer').textContent = 'Error: ' + err.message;
+  }
+  go.disabled = false;
+  input.focus();
+  runs.scrollTop = runs.scrollHeight;
+  refreshStats();
+});
+
+function esc(s) {
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+</script>
+</body>
+</html>
